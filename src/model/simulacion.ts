@@ -23,6 +23,7 @@ export type Parametros = {
   runs: number
   dias: number
   semilla: number
+  cocaFueraDias: number // días que Coca Codo sigue detenida (p. ej. por crecida con sedimentos)
 }
 
 export const PARAMS_BASE: Parametros = {
@@ -40,6 +41,7 @@ export const PARAMS_BASE: Parametros = {
   runs: 2500,
   dias: 60,
   semilla: 2026,
+  cocaFueraDias: 0,
 }
 
 // Constantes físicas / calibración
@@ -147,7 +149,7 @@ export function simular(p: Parametros): Resultado {
       const termica = (p.capacidadTermica + p.nuevaTermica * Math.min(1, d / 30)) * disp
 
       // Coca Codo: paros por sedimentos (33 paros en 2025)
-      const sedimento = r() < 0.03 ? 0.35 : 1
+      const sedimento = d < p.cocaFueraDias ? 0 : r() < 0.03 ? 0.35 : 1
       const coca = Math.min(MAX_COCA, MW_POR_M3S_COCA * qC) * sedimento
 
       const otros = OTROS_HIDRO * Math.pow(Math.exp(zP), 0.25) * Math.min(1.3, p.hidrologia ** 0.4) + normal(r) * 60

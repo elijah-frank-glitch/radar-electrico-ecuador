@@ -20,11 +20,11 @@ export default function PanelVivo({ vivo, cambios, cargando, error, onActualizar
         <div>
           <div className="status" style={{ fontSize: 14 }}>
             <span className={`dot ${vivo ? 'lv0' : error ? 'lv3' : 'lv1'}`} />
-            {cargando ? 'Consultando CENACE y la última cota de Mazar…' : vivo ? `Datos en vivo · consultados ${hora(vivo.consultado)}` : error ? 'No se pudo actualizar: se muestran los datos guardados' : 'Datos guardados'}
+            {cargando ? 'Consultando CELEC, CENACE y el pronóstico de lluvia…' : vivo ? `Datos en vivo · consultados ${hora(vivo.consultado)}` : error ? 'No se pudo actualizar: se muestran los datos guardados' : 'Datos guardados'}
           </div>
           <div className="small">
             {vivo
-              ? 'El modelo se recalculó con estos datos. CENACE publica cada 30 minutos; la respuesta se guarda en caché hasta 30 min.'
+              ? 'El pronóstico se recalculó con estos datos. CELEC publica cada hora y CENACE cada 30 min; la página se actualiza sola cada 15 min.'
               : `Datos guardados al ${fechaGuardada}. Pulsa el botón para traer los últimos datos oficiales.`}
           </div>
         </div>
@@ -62,7 +62,7 @@ export default function PanelVivo({ vivo, cambios, cargando, error, onActualizar
             {vivo.mazar && (
               <div className="small">
                 <b style={{ color: 'var(--ink)' }}>Cota de Mazar</b>: {vivo.mazar.cota.toFixed(2)} msnm, publicada {hora(vivo.mazar.fechaPublicacion)} — “{vivo.mazar.titulo}”.{' '}
-                <a href={vivo.mazar.url} target="_blank" rel="noreferrer">{vivo.mazar.fuente}</a>. CELEC no publica la cota en un formato abierto, por eso se toma del último reporte de prensa.
+                <a href={vivo.mazar.url} target="_blank" rel="noreferrer">{vivo.mazar.fuente}</a>. {vivo.celec ? '' : 'CELEC no respondió, por eso se toma del último reporte de prensa.'}
               </div>
             )}
           </div>

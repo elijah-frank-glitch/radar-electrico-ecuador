@@ -1,14 +1,19 @@
 // Función serverless de Vercel: GET /api/datos
 // Lee datos públicos en vivo y los devuelve normalizados. La respuesta se cachea en la CDN
-// 30 minutos (CENACE actualiza cada 30 min), así que muchos clics no golpean las fuentes.
+// 15 minutos, así que muchas visitas no golpean las fuentes.
 //
 // Fuentes:
-//  - CENACE, Información Operativa (oficial): producción por central, curva de demanda e importación.
-//  - El Comercio (API pública de WordPress): última cota de Mazar publicada (CELEC / monitor Hidro Info).
+//  - CELEC Sur, API ORDS de sus gráficas de producción (oficial, cada hora): cota y caudal de Mazar,
+//    Amaluza, caudal del río Coca, unidades en línea y energía por central.
+//  - CENACE, Información Operativa (oficial, cada 30 min): demanda, producción por central, importación.
+//  - Open-Meteo: lluvia observada y pronosticada en las cuencas del Paute y del Coca.
+//  - El Comercio: solo como respaldo de la cota de Mazar si CELEC no responde.
 
 import https from 'node:https'
 import tls from 'node:tls'
 import { SECTIGO_DV_R36 } from './_lib/certs.js'
+import { leerCelec } from './_lib/celec.js'
+import { leerLluvia } from './_lib/lluvia.js'
 
 const UA = { 'user-agent': 'Mozilla/5.0 (compatible; RadarElectricoEC/1.0; +https://radar-electrico-ecuador.vercel.app)' }
 const URL_CENACE = 'https://www.cenace.gob.ec/info-operativa/InformacionOperativa.htm'
@@ -189,23 +194,40 @@ function causa(e: unknown): string {
 }
 
 export async function GET() {
-  const [cenace, mazar] = await Promise.allSettled([leerCenace(), leerCotaMazar()])
+  const [celec, cenace, lluvia] = await Promise.allSettled([leerCelec(), leerCenace(), leerLluvia()])
   const errores: string[] = []
+  if (celec.status === 'rejected') errores.push('CELEC: ' + causa(celec.reason))
   if (cenace.status === 'rejected') errores.push('CENACE: ' + causa(cenace.reason))
-  if (mazar.status === 'rejected') errores.push('Cota de Mazar: ' + causa(mazar.reason))
+  if (lluvia.status === 'rejected') errores.push('Lluvia (Open-Meteo): ' + causa(lluvia.reason))
+
+  // Cota de Mazar: lectura horaria oficial de CELEC; solo si CELEC falla, la última publicada en prensa
+  let mazar: Awaited<ReturnType<typeof leerCotaMazar>> = null
+  if (celec.status === 'fulfilled') {
+    const m = celec.value.mazar
+    mazar = { cota: m.cota, fechaPublicacion: m.hora, titulo: 'Lectura horaria oficial de CELEC Sur', url: celec.value.url, fuente: 'CELEC Sur (oficial, cada hora)' }
+  } else {
+    try {
+      mazar = await leerCotaMazar()
+    } catch (e) {
+      errores.push('Cota de Mazar (respaldo de prensa): ' + causa(e))
+    }
+  }
+
   const cuerpo = {
     consultado: new Date().toISOString(),
+    celec: celec.status === 'fulfilled' ? celec.value : null,
     cenace: cenace.status === 'fulfilled' ? cenace.value : null,
-    mazar: mazar.status === 'fulfilled' ? mazar.value : null,
+    lluvia: lluvia.status === 'fulfilled' ? lluvia.value : null,
+    mazar,
     errores,
   }
-  const ok = cuerpo.cenace || cuerpo.mazar
+  const ok = cuerpo.celec || cuerpo.cenace || cuerpo.mazar
   return new Response(JSON.stringify(cuerpo), {
     status: ok ? 200 : 502,
     headers: {
       'content-type': 'application/json; charset=utf-8',
-      // CDN: 30 min frescos, hasta 1 día sirviendo la versión anterior mientras se renueva
-      'cache-control': !ok ? 'no-store' : errores.length ? 'public, s-maxage=600, stale-while-revalidate=3600' : 'public, s-maxage=1800, stale-while-revalidate=86400',
+      // CELEC publica cada hora y CENACE cada 30 min: 15 min frescos en la CDN
+      'cache-control': !ok ? 'no-store' : errores.length ? 'public, s-maxage=300, stale-while-revalidate=3600' : 'public, s-maxage=900, stale-while-revalidate=86400',
     },
   })
 }

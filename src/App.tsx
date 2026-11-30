@@ -3,8 +3,9 @@ import Cuantitativo, { Horizontes, nivelDominante, useSimulacion } from './compo
 import Cualitativo from './components/Cualitativo'
 import { NIVELES, PARAMS_BASE, type Parametros } from './model/simulacion'
 import { FECHA_CORTE, estadoActual as E, umbrales, fuentes, serieMazar } from './data/sistema'
-import { aplicarDatos, pedirDatos, type Cambio, type DatosVivo } from './model/enVivo'
+import { aplicarDatos, estadoCoca, pedirDatos, type Cambio, type DatosVivo } from './model/enVivo'
 import PanelVivo from './components/PanelVivo'
+import TableroVivo from './components/TableroVivo'
 import { mitos, VEREDICTOS, type Veredicto } from './data/mitos'
 import { auto } from './data/expertos'
 import { AvisoAuto, EtiquetaAuto } from './components/Auto'
@@ -49,7 +50,12 @@ export default function App() {
       setCargando(false)
     }
   }, [])
-  useEffect(() => { actualizar() }, [actualizar])
+  useEffect(() => {
+    actualizar()
+    // Se refresca solo cada 15 min mientras la pestaña está visible (CELEC publica cada hora)
+    const t = setInterval(() => { if (document.visibilityState === 'visible') actualizar() }, 15 * 60 * 1000)
+    return () => clearInterval(t)
+  }, [actualizar])
 
   // Fecha de referencia: hoy en Ecuador si hay datos en vivo; si no, la fecha de corte guardada
   const fechaRef = vivo ? new Date(vivo.consultado).toLocaleDateString('en-CA', { timeZone: 'America/Guayaquil' }) : FECHA_CORTE
@@ -62,7 +68,14 @@ export default function App() {
     return [...serieMazar.filter((p) => p.fecha !== f), { fecha: f, cota: m.cota, tipo: 'reportado' as const, nota: 'Dato en vivo', fuente: '' }]
   }, [vivo])
   const cotaHoy = serie[serie.length - 1].cota
-  const ccsHoy = vivo?.cenace?.plantasPromAyerMW['Coca Codo'] ?? E.generacionCCS
+  const cocaEst = vivo?.celec ? estadoCoca(vivo.celec.coca) : null
+  const ccsHoy = Math.round(vivo?.celec?.coca.mwAhora ?? vivo?.cenace?.plantasPromAyerMW['Coca Codo'] ?? E.generacionCCS)
+  const cocaTexto =
+    cocaEst?.codigo === 'crecida'
+      ? 'está detenida por una crecida del río Coca (sedimentos), aunque el caudal sobra'
+      : cocaEst?.codigo === 'detenida'
+        ? 'está detenida'
+        : `opera al ${Math.round((ccsHoy / 1500) * 100)}% de su capacidad${cocaEst?.codigo === 'bajo' || !cocaEst ? ' por bajo caudal' : ''}`
   const demMax = vivo?.cenace ? Math.max(vivo.cenace.demandaMaxAyerMW, vivo.cenace.demandaMaxHoyMW) : E.demandaPicoRecord
   const impHoy = vivo?.cenace ? vivo.cenace.importacionPromAyerMW : E.importacionPromedio
 
@@ -102,6 +115,8 @@ export default function App() {
               son bulos. Datos al <b>{fechaLarga}</b>.
             </p>
 
+            <TableroVivo vivo={vivo} cargando={cargando} />
+
             <PanelVivo vivo={vivo} cambios={cambios} cargando={cargando} error={error} onActualizar={actualizar} fechaGuardada={FECHA_CORTE} />
 
             <div className="card" style={{ marginTop: 16 }}>
@@ -110,7 +125,7 @@ export default function App() {
                 Próximos 7 días: {NIVELES[dom7].largo.toLowerCase()}
               </div>
               <p style={{ marginTop: 8, marginBottom: 0 }}>
-                Mazar está en <b>{cotaHoy.toFixed(2)} msnm</b>, a <b>{(cotaHoy - umbrales.critica).toFixed(1)} m</b> de su cota crítica. Coca Codo Sinclair opera al {Math.round((ccsHoy / 1500) * 100)}% de su capacidad por bajo caudal. En el escenario base, la probabilidad de
+                Mazar está en <b>{cotaHoy.toFixed(2)} msnm</b>, a <b>{(cotaHoy - umbrales.critica).toFixed(1)} m</b> de su cota crítica. Coca Codo Sinclair {cocaTexto}. En el escenario base, la probabilidad de
                 cortes residenciales programados (o algo peor) en los próximos 30 días es <b>{Math.round(pRes30 * 100)}%</b>.
                 Lo que más la mueve: <b>si llueve en la cuenca del Paute</b> en las próximas dos semanas.
               </p>
@@ -118,7 +133,7 @@ export default function App() {
 
             <div className="grid g4">
               <div className="card kpi"><div className="label">Cota de Mazar</div><div className="value">{cotaHoy.toFixed(1)}</div><div className="sub">msnm · crítica {umbrales.critica} · mínima {umbrales.minima}</div></div>
-              <div className="card kpi"><div className="label">Coca Codo Sinclair</div><div className="value">{ccsHoy} MW</div><div className="sub">{vivo?.cenace ? 'promedio de ayer (CENACE)' : `${E.caudalCoca} m³/s de ≈222 necesarios`} · capacidad 1.500</div></div>
+              <div className="card kpi"><div className="label">Coca Codo Sinclair</div><div className="value">{ccsHoy} MW</div><div className="sub">{vivo?.celec ? `${estadoCoca(vivo.celec.coca).texto} · río ${Math.round(vivo.celec.coca.caudalAhora ?? 0)} m³/s (CELEC)` : vivo?.cenace ? 'promedio de ayer (CENACE)' : `${E.caudalCoca} m³/s de ≈222 necesarios`} · capacidad 1.500</div></div>
               <div className="card kpi"><div className="label">{vivo?.cenace ? 'Demanda máxima (ayer/hoy)' : 'Demanda récord'}</div><div className="value">{demMax.toLocaleString('es-EC')} MW</div><div className="sub">{vivo?.cenace ? `ahora ${Math.round(vivo.cenace.demandaActualMW).toLocaleString('es-EC')} MW · récord 5.400` : `10-nov · prom. nov +${(((E.demandaPromedioNov / E.demandaPromedioNov2025) - 1) * 100).toFixed(1)}% interanual`}</div></div>
               <div className="card kpi"><div className="label">Importación de Colombia</div><div className="value">≈{Math.round(impHoy)} MW</div><div className="sub">{vivo?.cenace ? 'promedio de ayer (CENACE)' : 'promedio 6–10 nov'} · máx. {E.importacionMax} MW</div></div>
             </div>
